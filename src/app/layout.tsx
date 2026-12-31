@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "System Admin Dashboard | Loyalti",
+  title: "System Admin Dashboard | Poinku",
   description:
-    "System-wide administration for Loyalti merchants, customer accounts, transactions, and Fonnte WhatsApp logs.",
+    "System-wide administration for Poinku merchants, customer accounts, transactions, and Fonnte WhatsApp logs.",
 };
 
 export default function RootLayout({

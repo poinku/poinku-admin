@@ -227,7 +227,7 @@ export default function SystemAdminClient({
                 <Shield className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-base font-black tracking-tight text-white">Loyalti</span>
+                <span className="text-base font-black tracking-tight text-white">Poinku</span>
                 <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold uppercase">
                   System Admin
                 </span>
@@ -306,7 +306,7 @@ export default function SystemAdminClient({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-black tracking-tight">Loyalti System Admin</span>
+                <span className="text-base font-black tracking-tight">Poinku System Admin</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold uppercase">
                   Platform Control
                 </span>
