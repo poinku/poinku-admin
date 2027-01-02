@@ -1,6 +1,48 @@
+export type PlanCode = 'STARTER' | 'GROWTH' | 'BUSINESS';
+export type SubscriptionStatus = 'ACTIVE' | 'TRIALING' | 'PAST_DUE' | 'CANCELLED';
+
+export interface SystemAdminMerchant {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  email: string | null;
+  phone: string | null;
+  qrExpiryMinutes: number;
+  hasFonnteToken: boolean;
+  hasApiKey: boolean;
+  apiKeyPreview: string | null;
+  plan: PlanCode;
+  effectivePlan: PlanCode;
+  subscriptionStatus: SubscriptionStatus;
+  planExpiresAt: string | null;
+  billingNotes: string | null;
+  waMonthlyAllowance: number;
+  waAllowanceRemaining: number;
+  waBonusCredits: number;
+  waAllowanceResetAt: string | null;
+  monthlyClaimsUsed: number;
+  monthlyClaimsLimit: number | null;
+  overrideMonthlyClaims: number | null;
+  overrideMaxPromotions: number | null;
+  overrideMaxRewards: number | null;
+  createdAt: string;
+  counts: {
+    wallets: number;
+    pointSystems: number;
+    rewards: number;
+    claimTokens: number;
+    redemptions: number;
+  };
+}
+
 export interface SystemAdminOverview {
   stats: {
     merchantsCount: number;
+    paidMerchantsCount: number;
+    estimatedMrrIdr: number;
+    totalWaCreditsOutstanding: number;
     customersCount: number;
     emailAccountsCount: number;
     boundPhonesCount: number;
@@ -12,27 +54,7 @@ export interface SystemAdminOverview {
     notificationsSentCount: number;
     notificationsFailedCount: number;
   };
-  merchants: Array<{
-    id: string;
-    name: string;
-    slug: string;
-    logoUrl: string | null;
-    primaryColor: string;
-    email: string | null;
-    phone: string | null;
-    qrExpiryMinutes: number;
-    hasFonnteToken: boolean;
-    hasApiKey: boolean;
-    apiKeyPreview: string | null;
-    createdAt: string;
-    counts: {
-      wallets: number;
-      pointSystems: number;
-      rewards: number;
-      claimTokens: number;
-      redemptions: number;
-    };
-  }>;
+  merchants: SystemAdminMerchant[];
   customerAccounts: Array<{
     id: string;
     email: string;

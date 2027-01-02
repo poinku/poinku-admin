@@ -5,8 +5,8 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Coins,
   Copy,
+  CreditCard,
   ExternalLink,
   KeyRound,
   Lock,
@@ -22,8 +22,26 @@ import {
   Ticket,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import type { SystemAdminOverview } from '@/lib/types';
+import type {
+  PlanCode,
+  SubscriptionStatus,
+  SystemAdminMerchant,
+  SystemAdminOverview,
+} from '@/lib/types';
+
+const PLAN_BADGE_STYLES: Record<PlanCode, string> = {
+  STARTER: 'bg-slate-100 text-slate-600 border-slate-200',
+  GROWTH: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  BUSINESS: 'bg-amber-50 text-amber-800 border-amber-200',
+};
+
+const PLAN_PRICES: Record<PlanCode, number> = {
+  STARTER: 0,
+  GROWTH: 129_000,
+  BUSINESS: 349_000,
+};
 
 const MERCHANT_APP_URL =
   process.env.NEXT_PUBLIC_MERCHANT_URL || 'http://localhost:3000';
@@ -71,6 +89,42 @@ export default function SystemAdminClient({
   } | null>(null);
   const [editingExpiry, setEditingExpiry] = useState<Record<string, string>>({});
   const [busyMerchantId, setBusyMerchantId] = useState<string | null>(null);
+
+  // Plan & WA credits modal state
+  const [planModalMerchant, setPlanModalMerchant] = useState<SystemAdminMerchant | null>(null);
+  const [planDraft, setPlanDraft] = useState<{
+    plan: PlanCode;
+    subscriptionStatus: SubscriptionStatus;
+    extendDays: string;
+    waCreditTopup: string;
+    overrideMonthlyClaims: string;
+    billingAmountIdr: string;
+    billingReference: string;
+    billingNotes: string;
+  }>({
+    plan: 'STARTER',
+    subscriptionStatus: 'ACTIVE',
+    extendDays: '',
+    waCreditTopup: '',
+    overrideMonthlyClaims: '',
+    billingAmountIdr: '',
+    billingReference: '',
+    billingNotes: '',
+  });
+
+  const openPlanModal = (m: SystemAdminMerchant) => {
+    setPlanModalMerchant(m);
+    setPlanDraft({
+      plan: m.plan,
+      subscriptionStatus: m.subscriptionStatus,
+      extendDays: m.plan === 'STARTER' ? '' : '30',
+      waCreditTopup: '',
+      overrideMonthlyClaims: m.overrideMonthlyClaims !== null ? String(m.overrideMonthlyClaims) : '',
+      billingAmountIdr: PLAN_PRICES[m.plan] > 0 ? String(PLAN_PRICES[m.plan]) : '',
+      billingReference: '',
+      billingNotes: m.billingNotes || '',
+    });
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,8 +177,20 @@ export default function SystemAdminClient({
   const handleMerchantPatch = async (
     merchantId: string,
     merchantName: string,
-    payload: { qrExpiryMinutes?: number; apiKeyAction?: 'regenerate' | 'revoke' }
-  ) => {
+    payload: {
+      qrExpiryMinutes?: number;
+      apiKeyAction?: 'regenerate' | 'revoke';
+      plan?: PlanCode;
+      subscriptionStatus?: SubscriptionStatus;
+      extendDays?: number;
+      waCreditTopup?: number;
+      overrideMonthlyClaims?: number | null;
+      billingAmountIdr?: number;
+      billingPeriod?: string;
+      billingReference?: string;
+      billingNotes?: string | null;
+    }
+  ): Promise<boolean> => {
     setActionMsg(null);
     setActionError(null);
     setBusyMerchantId(merchantId);
@@ -137,22 +203,72 @@ export default function SystemAdminClient({
       const data = await res.json();
       if (!res.ok) {
         setActionError(data.error || 'Gagal memperbarui merchant.');
-      } else {
-        setOverview(data.overview);
-        if (data.generatedApiKey) {
-          setRevealedApiKey({ merchantName, key: data.generatedApiKey });
-          setActionMsg(`API key baru untuk ${merchantName} berhasil dibuat.`);
-        } else if (payload.apiKeyAction === 'revoke') {
-          setRevealedApiKey(null);
-          setActionMsg(`API key untuk ${merchantName} telah dicabut.`);
-        } else {
-          setActionMsg(`Pengaturan ${merchantName} berhasil disimpan.`);
-        }
+        return false;
       }
+      setOverview(data.overview);
+      if (data.generatedApiKey) {
+        setRevealedApiKey({ merchantName, key: data.generatedApiKey });
+        setActionMsg(`API key baru untuk ${merchantName} berhasil dibuat.`);
+      } else if (payload.apiKeyAction === 'revoke') {
+        setRevealedApiKey(null);
+        setActionMsg(`API key untuk ${merchantName} telah dicabut.`);
+      } else {
+        setActionMsg(`Pengaturan ${merchantName} berhasil disimpan.`);
+      }
+      return true;
     } catch {
       setActionError('Terjadi kesalahan jaringan.');
+      return false;
     } finally {
       setBusyMerchantId(null);
+    }
+  };
+
+  const handleSavePlanModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!planModalMerchant) return;
+
+    const payload: {
+      plan: PlanCode;
+      subscriptionStatus: SubscriptionStatus;
+      extendDays?: number;
+      waCreditTopup?: number;
+      overrideMonthlyClaims: number | null;
+      billingAmountIdr?: number;
+      billingPeriod?: string;
+      billingReference?: string;
+      billingNotes: string | null;
+    } = {
+      plan: planDraft.plan,
+      subscriptionStatus: planDraft.subscriptionStatus,
+      overrideMonthlyClaims:
+        planDraft.overrideMonthlyClaims.trim() === ''
+          ? null
+          : Number(planDraft.overrideMonthlyClaims),
+      billingNotes: planDraft.billingNotes.trim() || null,
+    };
+
+    if (planDraft.extendDays.trim() !== '' && Number(planDraft.extendDays) > 0) {
+      payload.extendDays = Number(planDraft.extendDays);
+      payload.billingPeriod = Number(planDraft.extendDays) >= 360 ? 'ANNUAL' : 'MONTHLY';
+    }
+    if (planDraft.waCreditTopup.trim() !== '' && Number(planDraft.waCreditTopup) !== 0) {
+      payload.waCreditTopup = Number(planDraft.waCreditTopup);
+    }
+    if (planDraft.billingAmountIdr.trim() !== '' && Number(planDraft.billingAmountIdr) > 0) {
+      payload.billingAmountIdr = Number(planDraft.billingAmountIdr);
+    }
+    if (planDraft.billingReference.trim() !== '') {
+      payload.billingReference = planDraft.billingReference.trim();
+    }
+
+    const ok = await handleMerchantPatch(
+      planModalMerchant.id,
+      planModalMerchant.name,
+      payload
+    );
+    if (ok) {
+      setPlanModalMerchant(null);
     }
   };
 
@@ -345,7 +461,20 @@ export default function SystemAdminClient({
 
       <main className="max-w-7xl mx-auto w-full px-6 py-8 space-y-6">
         {/* System-wide KPIs */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Est. MRR</span>
+              <CreditCard className="w-4 h-4 text-emerald-600" />
+            </div>
+            <div className="text-2xl font-black text-slate-900 mt-1.5">
+              {formatRupiah(overview.stats.estimatedMrrIdr)}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {overview.stats.paidMerchantsCount} dari {overview.stats.merchantsCount} merchant berbayar
+            </div>
+          </div>
+
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               <span>Merchants</span>
@@ -354,7 +483,9 @@ export default function SystemAdminClient({
             <div className="text-2xl font-black text-slate-900 mt-1.5">
               {overview.stats.merchantsCount}
             </div>
-            <div className="text-[11px] text-slate-400">Terdaftar</div>
+            <div className="text-[11px] text-slate-400">
+              Kredit WA aktif: {overview.stats.totalWaCreditsOutstanding.toLocaleString('id-ID')}
+            </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
@@ -372,51 +503,14 @@ export default function SystemAdminClient({
 
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Poin Aktif</span>
-              <Coins className="w-4 h-4 text-amber-500" />
-            </div>
-            <div className="text-2xl font-black text-slate-900 mt-1.5">
-              {overview.stats.totalActivePoints}
-            </div>
-            <div className="text-[11px] text-slate-400">
-              Lifetime: {overview.stats.totalLifetimePoints}
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>QR Claims</span>
+              <span>QR Claims &amp; WA</span>
               <QrCode className="w-4 h-4 text-blue-600" />
             </div>
             <div className="text-2xl font-black text-slate-900 mt-1.5">
               {overview.stats.claimedTokensCount}
             </div>
             <div className="text-[11px] text-slate-400">
-              {overview.stats.pendingTokensCount} pending
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Redemptions</span>
-              <Ticket className="w-4 h-4 text-purple-600" />
-            </div>
-            <div className="text-2xl font-black text-slate-900 mt-1.5">
-              {overview.stats.redemptionsCount}
-            </div>
-            <div className="text-[11px] text-slate-400">Voucher ditukar</div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Fonnte WA</span>
-              <MessageSquare className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="text-2xl font-black text-slate-900 mt-1.5">
-              {overview.stats.notificationsSentCount}
-            </div>
-            <div className="text-[11px] text-slate-400">
-              {overview.stats.notificationsFailedCount} gagal
+              {overview.stats.redemptionsCount} redeem • {overview.stats.notificationsSentCount} WA terkirim
             </div>
           </div>
         </div>
@@ -507,7 +601,7 @@ export default function SystemAdminClient({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
                     <th className="py-3.5 px-5">Merchant</th>
-                    <th className="py-3.5 px-4">Statistik</th>
+                    <th className="py-3.5 px-4">Paket &amp; Kuota</th>
                     <th className="py-3.5 px-4">Integrasi</th>
                     <th className="py-3.5 px-4">QR Expiry (Menit)</th>
                     <th className="py-3.5 px-5 text-right">Aksi</th>
@@ -543,14 +637,65 @@ export default function SystemAdminClient({
                             </div>
                           </td>
 
-                          <td className="py-4 px-4 text-[11px] text-slate-600 space-y-0.5">
-                            <div>
-                              <span className="font-bold text-slate-900">{m.counts.wallets}</span> pelanggan •{' '}
-                              <span className="font-bold text-slate-900">{m.counts.claimTokens}</span> klaim
+                          <td className="py-4 px-4 text-[11px] text-slate-600 space-y-1.5 min-w-[190px]">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${PLAN_BADGE_STYLES[m.effectivePlan]}`}
+                              >
+                                {m.effectivePlan}
+                              </span>
+                              {m.plan !== m.effectivePlan && (
+                                <span className="text-[10px] font-semibold text-rose-600">
+                                  ({m.plan} expired)
+                                </span>
+                              )}
+                              {m.subscriptionStatus !== 'ACTIVE' && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                  {m.subscriptionStatus}
+                                </span>
+                              )}
                             </div>
-                            <div className="text-slate-400">
-                              {m.counts.pointSystems} sistem poin • {m.counts.rewards} reward • {m.counts.redemptions} redeem
+                            <div className="space-y-0.5">
+                              <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                <span>Klaim bln ini</span>
+                                <span className="font-bold text-slate-800">
+                                  {m.monthlyClaimsUsed} / {m.monthlyClaimsLimit ?? '∞'}
+                                </span>
+                              </div>
+                              {m.monthlyClaimsLimit !== null && m.monthlyClaimsLimit > 0 && (
+                                <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      m.monthlyClaimsUsed >= m.monthlyClaimsLimit
+                                        ? 'bg-rose-500'
+                                        : m.monthlyClaimsUsed / m.monthlyClaimsLimit >= 0.8
+                                          ? 'bg-amber-500'
+                                          : 'bg-indigo-500'
+                                    }`}
+                                    style={{
+                                      width: `${Math.min(
+                                        100,
+                                        Math.round((m.monthlyClaimsUsed / m.monthlyClaimsLimit) * 100)
+                                      )}%`,
+                                    }}
+                                  />
+                                </div>
+                              )}
                             </div>
+                            <div className="text-[10px] text-slate-500">
+                              WA Credit:{' '}
+                              <span className="font-bold text-slate-800">
+                                {m.waAllowanceRemaining + m.waBonusCredits}
+                              </span>{' '}
+                              <span className="text-slate-400">
+                                ({m.waAllowanceRemaining} paket + {m.waBonusCredits} bonus)
+                              </span>
+                            </div>
+                            {m.planExpiresAt && (
+                              <div className="text-[10px] text-slate-400">
+                                Exp: {formatDateTime(m.planExpiresAt)}
+                              </div>
+                            )}
                           </td>
 
                           <td className="py-4 px-4 space-y-1">
@@ -609,13 +754,26 @@ export default function SystemAdminClient({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 disabled={isBusy}
+                                onClick={() => openPlanModal(m)}
+                                title="Kelola Paket & Kredit WA"
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[11px] cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                              >
+                                <CreditCard className="w-3 h-3" />
+                                <span>Paket</span>
+                              </button>
+                              <button
+                                disabled={isBusy || m.effectivePlan !== 'BUSINESS'}
                                 onClick={() =>
                                   handleMerchantPatch(m.id, m.name, {
                                     apiKeyAction: 'regenerate',
                                   })
                                 }
-                                title="Buat / Regenerate POS API Key"
-                                className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                                title={
+                                  m.effectivePlan === 'BUSINESS'
+                                    ? 'Buat / Regenerate POS API Key'
+                                    : 'Khusus paket Business'
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               >
                                 {m.hasApiKey ? 'Reset Key' : 'Buat Key'}
                               </button>
@@ -869,6 +1027,224 @@ export default function SystemAdminClient({
           </div>
         )}
       </main>
+
+      {/* Plan & WA Credits Modal */}
+      {planModalMerchant && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSavePlanModal}
+            className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  Kelola Paket &amp; Kredit WA
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {planModalMerchant.name} (/{planModalMerchant.slug})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlanModalMerchant(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Paket (Plan)
+                </label>
+                <select
+                  value={planDraft.plan}
+                  onChange={(e) => {
+                    const nextPlan = e.target.value as PlanCode;
+                    setPlanDraft((prev) => ({
+                      ...prev,
+                      plan: nextPlan,
+                      extendDays: nextPlan === 'STARTER' ? '' : prev.extendDays || '30',
+                      billingAmountIdr:
+                        PLAN_PRICES[nextPlan] > 0 ? String(PLAN_PRICES[nextPlan]) : '',
+                    }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-semibold"
+                >
+                  <option value="STARTER">Starter (Rp 0)</option>
+                  <option value="GROWTH">Growth (Rp 129.000/bln)</option>
+                  <option value="BUSINESS">Business (Rp 349.000/bln)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Status Langganan
+                </label>
+                <select
+                  value={planDraft.subscriptionStatus}
+                  onChange={(e) =>
+                    setPlanDraft((prev) => ({
+                      ...prev,
+                      subscriptionStatus: e.target.value as SubscriptionStatus,
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-semibold"
+                >
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="TRIALING">TRIALING</option>
+                  <option value="PAST_DUE">PAST_DUE (7d grace)</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Perpanjang (hari)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={3650}
+                    placeholder="mis. 30"
+                    value={planDraft.extendDays}
+                    onChange={(e) =>
+                      setPlanDraft((prev) => ({ ...prev, extendDays: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPlanDraft((prev) => ({ ...prev, extendDays: '30' }))}
+                    className="px-2 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold cursor-pointer"
+                  >
+                    30h
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlanDraft((prev) => ({ ...prev, extendDays: '365' }))}
+                    className="px-2 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold cursor-pointer"
+                  >
+                    1th
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Top-up Kredit WA (bonus)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    placeholder="+500"
+                    value={planDraft.waCreditTopup}
+                    onChange={(e) =>
+                      setPlanDraft((prev) => ({ ...prev, waCreditTopup: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPlanDraft((prev) => ({ ...prev, waCreditTopup: '500' }))}
+                    className="px-2 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold cursor-pointer"
+                  >
+                    +500
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Nominal Invoice (IDR)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="0"
+                  value={planDraft.billingAmountIdr}
+                  onChange={(e) =>
+                    setPlanDraft((prev) => ({ ...prev, billingAmountIdr: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Referensi Transfer / QRIS
+                </label>
+                <input
+                  type="text"
+                  placeholder="INV-2027-001"
+                  value={planDraft.billingReference}
+                  onChange={(e) =>
+                    setPlanDraft((prev) => ({ ...prev, billingReference: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Override Batas Klaim/Bln
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Kosong = default paket"
+                  value={planDraft.overrideMonthlyClaims}
+                  onChange={(e) =>
+                    setPlanDraft((prev) => ({
+                      ...prev,
+                      overrideMonthlyClaims: e.target.value,
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Catatan Billing
+                </label>
+                <input
+                  type="text"
+                  placeholder="Catatan internal admin"
+                  value={planDraft.billingNotes}
+                  onChange={(e) =>
+                    setPlanDraft((prev) => ({ ...prev, billingNotes: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setPlanModalMerchant(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busyMerchantId === planModalMerchant.id}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {busyMerchantId === planModalMerchant.id ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
